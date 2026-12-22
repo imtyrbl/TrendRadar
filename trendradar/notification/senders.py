@@ -580,6 +580,10 @@ def send_to_telegram(
 
     print(f"{log_prefix}消息分为 {len(batches)} 批次发送 [{report_type}]")
 
+    # GitHub Actions 出网到 api.telegram.org 偶发 TCP RST，单次瞬时断连不应中断整轮推送
+    max_attempts = 4
+    retry_backoffs = (1, 2, 4)
+
     # 逐批发送
     for i, batch_content in enumerate(batches, 1):
         content_size = len(batch_content.encode("utf-8"))
@@ -594,30 +598,52 @@ def send_to_telegram(
             "disable_web_page_preview": True,
         }
 
-        try:
-            response = requests.post(
-                url, headers=headers, json=payload, proxies=proxies, timeout=30
-            )
-            if response.status_code == 200:
-                result = response.json()
-                if result.get("ok"):
-                    print(f"{log_prefix}第 {i}/{len(batches)} 批次发送成功 [{report_type}]")
-                    # 批次间间隔
-                    if i < len(batches):
-                        time.sleep(batch_interval)
+        for attempt in range(1, max_attempts + 1):
+            try:
+                response = requests.post(
+                    url, headers=headers, json=payload, proxies=proxies, timeout=30
+                )
+                # 限流与服务端临时故障才重试；4xx 业务错误立即失败，避免重复打扰
+                if (
+                    response.status_code == 429 or response.status_code >= 500
+                ) and attempt < max_attempts:
+                    wait = retry_backoffs[attempt - 1]
+                    print(
+                        f"{log_prefix}第 {i}/{len(batches)} 批次状态码 {response.status_code} [{report_type}]，{wait}s 后重试 ({attempt}/{max_attempts})"
+                    )
+                    time.sleep(wait)
+                    continue
+                if response.status_code == 200:
+                    result = response.json()
+                    if result.get("ok"):
+                        print(f"{log_prefix}第 {i}/{len(batches)} 批次发送成功 [{report_type}]")
+                        # 批次间间隔
+                        if i < len(batches):
+                            time.sleep(batch_interval)
+                        break
+                    else:
+                        print(
+                            f"{log_prefix}第 {i}/{len(batches)} 批次发送失败 [{report_type}]，错误：{result.get('description')}"
+                        )
+                        return False
                 else:
                     print(
-                        f"{log_prefix}第 {i}/{len(batches)} 批次发送失败 [{report_type}]，错误：{result.get('description')}"
+                        f"{log_prefix}第 {i}/{len(batches)} 批次发送失败 [{report_type}]，状态码：{response.status_code}"
                     )
                     return False
-            else:
-                print(
-                    f"{log_prefix}第 {i}/{len(batches)} 批次发送失败 [{report_type}]，状态码：{response.status_code}"
-                )
+            except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as e:
+                if attempt < max_attempts:
+                    wait = retry_backoffs[attempt - 1]
+                    print(
+                        f"{log_prefix}第 {i}/{len(batches)} 批次网络异常 [{report_type}]：{e}，{wait}s 后重试 ({attempt}/{max_attempts})"
+                    )
+                    time.sleep(wait)
+                    continue
+                print(f"{log_prefix}第 {i}/{len(batches)} 批次发送出错 [{report_type}]：{e}")
                 return False
-        except Exception as e:
-            print(f"{log_prefix}第 {i}/{len(batches)} 批次发送出错 [{report_type}]：{e}")
-            return False
+            except Exception as e:
+                print(f"{log_prefix}第 {i}/{len(batches)} 批次发送出错 [{report_type}]：{e}")
+                return False
 
     print(f"{log_prefix}所有 {len(batches)} 批次发送完成 [{report_type}]")
 
