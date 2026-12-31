@@ -646,7 +646,7 @@ export function ExportCenterDialog() {
                           </span>
                         </div>
                         <div className="truncate font-mono text-[11px] text-[var(--text-muted)]">
-                          {sec.value.slice(0, 6)}••••••{sec.value.slice(-3)}
+                          {sec.value.length <= 9 ? '••••••' : `${sec.value.slice(0, 6)}••••••${sec.value.slice(-3)}`}
                         </div>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">

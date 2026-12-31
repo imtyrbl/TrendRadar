@@ -1716,8 +1716,10 @@ export function PushScheduleSection() {
 
     if (selectedChannel === 'email') {
       const emailFrom = String(getInObject(configData, [...chBase, 'from'], '') ?? '')
+      const smtpUsername = String(getInObject(configData, [...chBase, 'smtp_username'], '') ?? '')
       const emailPassword = String(getInObject(configData, [...chBase, 'password'], '') ?? '')
       const emailTo = String(getInObject(configData, [...chBase, 'to'], '') ?? '')
+      const replyTo = String(getInObject(configData, [...chBase, 'reply_to'], '') ?? '')
       const smtpServer = String(getInObject(configData, [...chBase, 'smtp_server'], '') ?? '')
       const smtpPort = String(getInObject(configData, [...chBase, 'smtp_port'], '') ?? '')
       const emailConfigured = Boolean(emailFrom.trim() || emailTo.trim())
@@ -1758,8 +1760,8 @@ export function PushScheduleSection() {
             <SettingRow
               label={t('发件人邮箱 (from)', 'Sender Email (from)')}
               description={t(
-                '用于登录 SMTP 服务器的发件地址。',
-                'Sender address for SMTP authentication.',
+                '收件人看到的发件地址。',
+                'Sender address shown to recipients.',
               )}
               envVar="EMAIL_FROM"
             >
@@ -1769,6 +1771,24 @@ export function PushScheduleSection() {
                 placeholder="sender@example.com"
                 className="font-mono text-sm @min-[40rem]/section:w-72"
               />
+            </SettingRow>
+
+            <SettingRow
+              label={t('SMTP 登录用户名 (smtp_username)', 'SMTP Username (smtp_username)')}
+              description={t(
+                '可选。留空时使用发件人邮箱登录 SMTP。',
+                'Optional. Leave blank to sign in to SMTP with the sender address.',
+              )}
+              envVar="EMAIL_SMTP_USERNAME"
+            >
+              <div className="@min-[40rem]/section:w-72">
+                <SecretInput
+                  value={smtpUsername}
+                  onChange={(v) => setConfigValue([...chBase, 'smtp_username'], v)}
+                  placeholder="smtp-user"
+                  envVar="EMAIL_SMTP_USERNAME"
+                />
+              </div>
             </SettingRow>
 
             <SettingRow
@@ -1801,6 +1821,22 @@ export function PushScheduleSection() {
               <EmailRecipientsInput
                 value={emailTo}
                 onChange={(v) => setConfigValue([...chBase, 'to'], v)}
+              />
+            </SettingRow>
+
+            <SettingRow
+              label={t('回复地址 (reply_to)', 'Reply-To Address (reply_to)')}
+              description={t(
+                '可选。留空时邮件不设置 Reply-To。',
+                'Optional. Leave blank to omit the Reply-To header.',
+              )}
+              envVar="EMAIL_REPLY_TO"
+            >
+              <Input
+                value={replyTo}
+                onChange={(e) => setConfigValue([...chBase, 'reply_to'], e.target.value)}
+                placeholder="reply@example.com"
+                className="font-mono text-sm @min-[40rem]/section:w-72"
               />
             </SettingRow>
           </div>

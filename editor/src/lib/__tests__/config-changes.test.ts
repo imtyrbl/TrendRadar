@@ -34,6 +34,18 @@ test('YAML changes identify edited, added and removed fields, including masked s
   assert.deepEqual(parseYamlSafe(fixed).data, { app: { timezone: 'Asia/Shanghai' }, ai: { api_key: '' }, extra: { custom: { password: 'hidden-value', keep: 23 } } })
 })
 
+test('email changes explain optional fields and mask SMTP credentials in the preview', () => {
+  const base = 'notification: {channels: {email: {smtp_username: "", reply_to: ""}}}\n'
+  const current = 'notification: {channels: {email: {smtp_username: private-login, reply_to: reply@example.com}}}\n'
+  const diff = compareTemplate('config.yaml', base, current, 'en')
+  assert.equal(diff.type, 'yaml')
+  assert.doesNotMatch(JSON.stringify(diff), /private-login/)
+  assert.match(diff.items[0].title!, /SMTP Username/)
+  assert.match(diff.items[0].effect, /sender address/)
+  assert.equal(diff.items[1].afterDisplay, 'reply@example.com')
+  assert.match(diff.items[1].effect, /Reply-To/)
+})
+
 test('list insertions keep stable IDs aligned and restore separately from edits to adjacent rows', () => {
   const base = 'sources:\n  - {id: a, name: A}\n  - {id: b, name: B}\n  - {id: c, name: C}\n'
   const current = 'sources:\n  - {id: a, name: A}\n  - {id: new, name: New}\n  - {id: b, name: Edited} # retain\n  - {id: c, name: C}\n'

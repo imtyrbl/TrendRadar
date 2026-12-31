@@ -361,6 +361,7 @@ export function runHealthCheck(
         ['WeWork Webhook', ['notification', 'channels', 'wework', 'webhook_url']],
         ['Telegram Bot Token', ['notification', 'channels', 'telegram', 'bot_token']],
         ['Email Password', ['notification', 'channels', 'email', 'password']],
+        ['SMTP Username', ['notification', 'channels', 'email', 'smtp_username']],
         ['ntfy Token', ['notification', 'channels', 'ntfy', 'token']],
         ['Bark URL', ['notification', 'channels', 'bark', 'url']],
         ['Slack Webhook', ['notification', 'channels', 'slack', 'webhook_url']],

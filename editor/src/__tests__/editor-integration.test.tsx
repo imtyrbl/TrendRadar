@@ -64,6 +64,26 @@ function inputText(input: HTMLInputElement | HTMLTextAreaElement, value: string)
 }
 
 const cases: Array<[string, () => Promise<void>]> = [
+  ['email controls keep the sender, SMTP login and Reply-To independent in older configs', async () => {
+    const files = getDefaultFiles('zh')
+    files['config.yaml'] = 'notification: {enabled: true, channels: {email: {from: sender@example.com, to: team@example.com}}}\n'
+    localStorage.setItem('tr_studio_v2_files', JSON.stringify(files))
+    await mount(<PushScheduleSection />)
+    const login = host.querySelector<HTMLInputElement>('input[placeholder="smtp-user"]')!
+    const reply = host.querySelector<HTMLInputElement>('input[placeholder="reply@example.com"]')!
+    assert.equal(login.type, 'password')
+    assert.equal(login.value, '')
+    assert.equal(reply.value, '')
+    await act(async () => inputText(login, 'apikey'))
+    await act(async () => inputText(reply, 'support@example.com'))
+    assert.deepEqual(editor.configData.notification, {
+      enabled: true,
+      channels: { email: {
+        from: 'sender@example.com', to: 'team@example.com',
+        smtp_username: 'apikey', reply_to: 'support@example.com',
+      } },
+    })
+  }],
   ['incomplete source rows keep the report page available and produce a validation issue', async () => {
     const files = getDefaultFiles('zh')
     files['config.yaml'] = 'platforms: { sources: [null] }\nrss: { feeds: [null] }\ndisplay: { standalone: {platforms: [zhihu], rss_feeds: [blog]} }\n'

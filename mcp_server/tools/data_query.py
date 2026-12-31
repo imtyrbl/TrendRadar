@@ -4,9 +4,11 @@
 实现P0核心的数据查询工具。
 """
 
-from typing import Dict, List, Optional, Union
+from datetime import datetime
+from typing import Dict, List, Optional, Tuple, Union
 
 from ..services.data_service import DataService
+from ..utils.date_parser import DateParser
 from ..utils.validators import (
     validate_platforms,
     validate_limit,
@@ -21,6 +23,32 @@ from ..utils.validators import (
     _parse_string_to_bool,
 )
 from ..utils.errors import MCPError, InvalidParameterError
+
+
+def _resolve_news_dates(date_range: Union[Dict[str, str], str]) -> Tuple[datetime, datetime]:
+    """解析热榜查询的起止日期，保留此工具原有的 365 天历史限制。"""
+    if isinstance(date_range, dict):
+        # 旧客户端可能只传 start，且值可以是“昨天”等单日表达式。
+        if "start" in date_range and "end" not in date_range:
+            day = validate_date_query(date_range["start"])
+            return day, day
+        if not all(isinstance(date_range.get(key), str) for key in ("start", "end")):
+            raise InvalidParameterError("date_range 的 start 和 end 必须是日期字符串")
+        start, end = validate_date_range(date_range)
+    else:
+        try:
+            start, end = validate_date_range(date_range)
+        except InvalidParameterError:
+            # 范围解析器不识别“上周一”“3天前”等单日表达式。
+            day = validate_date_query(date_range)
+            return day, day
+
+    # 自然语言和 ISO 单日字符串在通用范围校验中会提前返回。
+    if start > end:
+        raise InvalidParameterError("日期范围至少应包含一天")
+    DateParser.validate_date_not_future(end)
+    DateParser.validate_date_not_too_old(start)
+    return start, end
 
 
 class DataQueryTools:
@@ -244,11 +272,12 @@ class DataQueryTools:
 
         Args:
             date_range: 日期范围（可选，默认"今天"），支持：
-                - 范围对象：{"start": "2025-01-01", "end": "2025-01-07"}
+                - 范围对象：{"start": "YYYY-MM-DD", "end": "YYYY-MM-DD"}
+                - 范围表达式：本周、最近7天、last 7 days
                 - 相对日期：今天、昨天、前天、3天前
-                - 单日字符串：2025-10-10
+                - 单日字符串：YYYY-MM-DD
             platforms: 平台ID列表，如 ['zhihu', 'weibo']
-            limit: 返回条数限制，默认50
+            limit: 按排名合并后的总条数上限，默认50
             include_url: 是否包含URL链接，默认False（节省token）
 
         Returns:
@@ -264,7 +293,7 @@ class DataQueryTools:
             ...     platforms=['zhihu'],
             ...     limit=20
             ... )
-            >>> print(result['total'])
+            >>> print(result['summary']['returned'])
             20
         """
         try:
@@ -275,32 +304,45 @@ class DataQueryTools:
             # 规范化 date_range（处理 JSON 字符串序列化问题）
             date_range = normalize_date_range(date_range)
 
-            # 处理 date_range：支持字符串或对象
-            if isinstance(date_range, dict):
-                # 范围对象，取 start 日期
-                date_str = date_range.get('start', '今天')
-            else:
-                date_str = date_range
-            target_date = validate_date_query(date_str)
+            start_date, end_date = _resolve_news_dates(date_range)
             platforms = validate_platforms(platforms)
             limit = validate_limit(limit, default=50)
 
-            # 获取数据
-            news_list = self.data_service.get_news_by_date(
-                target_date=target_date,
-                platforms=platforms,
-                limit=limit,
-                include_url=include_url
-            )
+            start_str = start_date.strftime("%Y-%m-%d")
+            if start_date == end_date:
+                news_list = self.data_service.get_news_by_date(
+                    target_date=start_date,
+                    platforms=platforms,
+                    limit=limit,
+                    include_url=include_url,
+                )
+                summary = {
+                    "description": f"按日期查询的新闻（{start_str}）",
+                    "date": start_str,
+                    "date_range": date_range,
+                }
+            else:
+                news_list, missing_dates = self.data_service.get_news_by_date_range(
+                    start_date=start_date,
+                    end_date=end_date,
+                    platforms=platforms,
+                    limit=limit,
+                    include_url=include_url,
+                )
+                end_str = end_date.strftime("%Y-%m-%d")
+                summary = {
+                    "description": f"按日期范围查询的新闻（{start_str} 至 {end_str}）",
+                    "date": f"{start_str} 至 {end_str}",
+                    "date_range": {"start": start_str, "end": end_str},
+                    "missing_dates": missing_dates,
+                }
 
             return {
                 "success": True,
                 "summary": {
-                    "description": f"按日期查询的新闻（{target_date.strftime('%Y-%m-%d')}）",
+                    **summary,
                     "total": len(news_list),
                     "returned": len(news_list),
-                    "date": target_date.strftime("%Y-%m-%d"),
-                    "date_range": date_range,
                     "platforms": platforms or "全部平台"
                 },
                 "data": news_list

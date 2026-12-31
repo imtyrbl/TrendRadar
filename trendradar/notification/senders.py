@@ -650,6 +650,20 @@ def send_to_telegram(
     return True
 
 
+def create_email_message(
+    from_email: str, to_email: str, reply_to: Optional[str] = None,
+) -> MIMEMultipart:
+    """主程序和 MCP 共用邮件地址头，SMTP 登录身份不参与发件人设置。"""
+    msg = MIMEMultipart("alternative")
+    msg["From"] = formataddr(("TrendRadar", from_email))
+    msg["To"] = ", ".join(addr.strip() for addr in to_email.split(","))
+    if reply_to:
+        if "\r" in reply_to or "\n" in reply_to:
+            raise ValueError("Reply-To 不能包含换行符")
+        msg["Reply-To"] = reply_to
+    return msg
+
+
 def send_to_email(
     from_email: str,
     password: str,
@@ -659,6 +673,8 @@ def send_to_email(
     custom_smtp_server: Optional[str] = None,
     custom_smtp_port: Optional[int] = None,
     *,
+    smtp_username: Optional[str] = None,
+    reply_to: Optional[str] = None,
     get_time_func: Callable = None,
 ) -> bool:
     """
@@ -672,6 +688,8 @@ def send_to_email(
         html_file_path: HTML 报告文件路径
         custom_smtp_server: 自定义 SMTP 服务器（可选）
         custom_smtp_port: 自定义 SMTP 端口（可选）
+        smtp_username: SMTP 登录用户名（可选，默认使用发件人邮箱）
+        reply_to: 回复地址（可选）
         get_time_func: 获取当前时间的函数
 
     Returns:
@@ -722,18 +740,7 @@ def send_to_email(
             smtp_port = 587
             use_tls = True
 
-        msg = MIMEMultipart("alternative")
-
-        # 严格按照 RFC 标准设置 From header
-        sender_name = "TrendRadar"
-        msg["From"] = formataddr((sender_name, from_email))
-
-        # 设置收件人
-        recipients = [addr.strip() for addr in to_email.split(",")]
-        if len(recipients) == 1:
-            msg["To"] = recipients[0]
-        else:
-            msg["To"] = ", ".join(recipients)
+        msg = create_email_message(from_email, to_email, reply_to)
 
         # 设置邮件主题
         now = get_time_func() if get_time_func else datetime.now()
@@ -779,7 +786,7 @@ TrendRadar 热点分析报告
                 server.ehlo()
 
             # 登录
-            server.login(from_email, password)
+            server.login(smtp_username or from_email, password)
 
             # 发送邮件
             server.send_message(msg)
@@ -793,8 +800,7 @@ TrendRadar 热点分析报告
             return False
 
     except smtplib.SMTPAuthenticationError as e:
-        print("邮件发送失败：认证错误，请检查邮箱和密码/授权码")
-        print(f"详细错误: {str(e)}")
+        print(f"邮件发送失败：SMTP 认证错误（{e.smtp_code}），请检查登录用户名和密码或授权码")
         return False
     except smtplib.SMTPRecipientsRefused as e:
         print(f"邮件发送失败：收件人地址被拒绝 {e}")

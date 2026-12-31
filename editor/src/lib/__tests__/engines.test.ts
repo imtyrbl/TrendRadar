@@ -174,6 +174,30 @@ test('Validator detects high-risk cross-field traps and exporter sanitizes secre
   assert.ok(cleanYaml.includes('expected_domain: "zhihu.com"'))
 })
 
+test('optional SMTP and Reply-To fields round-trip through Secrets, sanitized YAML and Docker env', () => {
+  const legacy = 'notification: {channels: {email: {from: sender@example.com, to: team@example.com}}}\n'
+  assert.doesNotMatch(generateDotEnvSnippet(legacy), /EMAIL_SMTP_USERNAME|EMAIL_REPLY_TO/)
+  assert.match(generateDotEnv(legacy), /^EMAIL_SMTP_USERNAME=\nEMAIL_REPLY_TO=$/m)
+
+  const email = ['notification', 'channels', 'email']
+  const updated = setYamlValues(legacy, [
+    { path: [...email, 'smtp_username'], value: 'login with spaces' },
+    { path: [...email, 'reply_to'], value: 'support@example.com' },
+  ])
+  const secrets = new Map(extractSecrets(updated).map(({ envKey, value }) => [envKey, value]))
+  assert.equal(secrets.get('EMAIL_FROM'), 'sender@example.com')
+  assert.equal(secrets.get('EMAIL_SMTP_USERNAME'), 'login with spaces')
+  assert.equal(secrets.get('EMAIL_REPLY_TO'), 'support@example.com')
+  for (const env of [generateDotEnv(updated), generateDotEnvSnippet(updated)]) {
+    assert.match(env, /^EMAIL_SMTP_USERNAME="login with spaces"$/m)
+    assert.match(env, /^EMAIL_REPLY_TO=support@example\.com$/m)
+  }
+  assert.doesNotMatch(sanitizeConfigYaml(updated), /login with spaces|support@example\.com/)
+  const issues = runHealthCheck({ ...loadRepoConfigFiles(), 'config.yaml': updated }, 'github_actions')
+  assert.ok(issues.some((issue) => issue.id === 'gha-secrets-in-yaml' && issue.descEn.includes('SMTP Username')))
+  assert.ok(!issues.some((issue) => issue.id === 'email-incomplete'))
+})
+
 test('Config snapshots capture all 7 files, compute accurate summary, and import cleanly', () => {
   const files = loadRepoConfigFiles()
   const snap = createSnapshot('Workday Minimal', 'No AI test', files, 'docker')

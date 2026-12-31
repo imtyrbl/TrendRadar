@@ -7,6 +7,8 @@
 import re
 from collections import Counter
 from datetime import datetime, timedelta
+from heapq import merge
+from itertools import islice
 from typing import Dict, List, Optional, Tuple
 
 from .cache_service import get_cache
@@ -206,6 +208,42 @@ class DataService:
         self.cache.set(cache_key, result)
 
         return result
+
+    def get_news_by_date_range(
+        self,
+        start_date: datetime,
+        end_date: datetime,
+        platforms: Optional[List[str]] = None,
+        limit: int = 50,
+        include_url: bool = False,
+    ) -> Tuple[List[Dict], List[str]]:
+        """合并闭区间内的每日榜单，返回全区间排名靠前的新闻和缺少数据的日期。"""
+        daily_results = []
+        missing_dates = []
+        current_date = start_date
+        while current_date <= end_date:
+            try:
+                # 每日榜单已按排名排序。即使首日已满，仍需读取后续日期的前 limit 条。
+                day_news = self.get_news_by_date(
+                    target_date=current_date,
+                    platforms=platforms,
+                    limit=limit,
+                    include_url=include_url,
+                )
+                daily_results.append(day_news)
+            except DataNotFoundError:
+                missing_dates.append(current_date.strftime("%Y-%m-%d"))
+            current_date += timedelta(days=1)
+
+        if not daily_results:
+            raise DataNotFoundError(
+                f"未找到 {start_date:%Y-%m-%d} 至 {end_date:%Y-%m-%d} 的 news 数据",
+                suggestion="请先运行爬虫或检查日期范围是否正确",
+            )
+
+        # 按日期顺序归并，同排名时保留较早的日期及单日内的原始顺序。
+        ranked = merge(*daily_results, key=lambda item: item["rank"])
+        return list(islice(ranked, limit)), missing_dates
 
     def search_news_by_keyword(
         self,

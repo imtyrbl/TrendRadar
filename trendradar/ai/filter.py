@@ -460,21 +460,25 @@ class AIFilter:
 
         每条新闻只保留一个最高分的 tag，杜绝同一条出现在多个标签下。
 
-        解析失败返回 None（而非空列表）：空列表表示「本批确实无匹配」，
+        解析失败返回 None（而非空列表）：合法空数组 [] 表示「本批确实无匹配」，
         若把解析失败也当作无匹配，这批新闻会被标记为已分析且永不重试。
+
         """
         json_str = self._extract_json(response)
         if not json_str:
+            reason = "响应为空" if not (response and response.strip()) else "无法从响应中提取 JSON"
+            print(f"[AI筛选] 分类响应解析失败（{reason}）")
             if self.debug:
                 print(f"[AI筛选][DEBUG] 无法从分类响应中提取 JSON，原始响应前 500 字符: {(response or '')[:500]}")
             print("[AI筛选] 分类响应中未找到 JSON，判定为解析失败")
+
             return None
 
         try:
             data = json.loads(json_str)
         except json.JSONDecodeError as e:
+            print(f"[AI筛选] 分类响应 JSON 解析失败: {e}")
             if self.debug:
-                print(f"[AI筛选][DEBUG] 分类响应 JSON 解析失败: {e}")
                 print(f"[AI筛选][DEBUG] 提取的 JSON 文本前 500 字符: {json_str[:500]}")
             print(f"[AI筛选] 分类响应 JSON 解析失败: {e}，判定为解析失败")
             return None
@@ -483,6 +487,7 @@ class AIFilter:
             if self.debug:
                 print(f"[AI筛选][DEBUG] 分类响应顶层不是数组，实际类型: {type(data).__name__}")
             print(f"[AI筛选] 分类响应顶层不是数组（{type(data).__name__}），判定为解析失败")
+
             return None
 
         # 构建 id 映射
